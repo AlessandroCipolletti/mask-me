@@ -11,14 +11,19 @@ export class ReferenceImageLandmarker {
 
 	async init(): Promise<void> {
 		if (this.landmarker) return;
-		const vision = await FilesetResolver.forVisionTasks(VISION_WASM_URL);
-		this.landmarker = await FaceLandmarker.createFromOptions(vision, {
-			baseOptions: { modelAssetPath: FACE_MODEL_URL, delegate: 'CPU' },
-			runningMode: 'IMAGE',
-			numFaces: 1,
-			outputFaceBlendshapes: true,
-			outputFacialTransformationMatrixes: true
-		});
+		try {
+			const vision = await FilesetResolver.forVisionTasks(VISION_WASM_URL);
+			this.landmarker = await FaceLandmarker.createFromOptions(vision, {
+				baseOptions: { modelAssetPath: FACE_MODEL_URL, delegate: 'CPU' },
+				runningMode: 'IMAGE',
+				numFaces: 1,
+				outputFaceBlendshapes: true,
+				outputFacialTransformationMatrixes: true
+			});
+		} catch (error) {
+			const message = error instanceof Error ? error.message : 'Unknown MediaPipe error';
+			throw new Error(`Face detection could not start for the generated images. ${message}`);
+		}
 	}
 
 	async detect(blob: Blob, pose: ReferencePose): Promise<DetectedReference> {

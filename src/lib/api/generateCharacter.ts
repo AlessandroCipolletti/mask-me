@@ -100,6 +100,12 @@ export async function generateCharacter(
 		};
 		await Promise.all([worker(), worker()]);
 
+		onProgress({
+			stage: 'detecting',
+			completed: 5,
+			total: 5,
+			message: 'Building the face mask from the generated images'
+		});
 		const processed = await processReferencesOffMainThread(references, (progress) => {
 			onProgress({ ...progress });
 		});

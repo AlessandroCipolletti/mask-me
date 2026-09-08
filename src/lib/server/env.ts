@@ -1,3 +1,4 @@
+import { env as privateEnv } from '$env/dynamic/private';
 import type { RequestEvent } from '@sveltejs/kit';
 
 export interface ServerEnv {
@@ -9,15 +10,32 @@ export interface ServerEnv {
 	CORS_ORIGIN?: string;
 }
 
+const SERVER_ENV_KEYS = [
+	'FAL_KEY',
+	'JOB_TOKEN_SECRET',
+	'JOB_TOKEN_TTL_SECONDS',
+	'TURNSTILE_SECRET_KEY',
+	'TURNSTILE_EXPECTED_HOSTNAME',
+	'CORS_ORIGIN'
+] as const satisfies readonly (keyof ServerEnv)[];
+
+function firstValue(...values: Array<string | undefined>): string | undefined {
+	for (const value of values) {
+		const trimmed = value?.trim();
+		if (trimmed) return trimmed;
+	}
+	return undefined;
+}
+
 export function getServerEnv(event: Pick<RequestEvent, 'platform'>): ServerEnv {
 	const platformEnv = event.platform?.env as ServerEnv | undefined;
-	if (platformEnv) return platformEnv;
+	const env: ServerEnv = {};
 
-	if (typeof process !== 'undefined') {
-		return process.env as ServerEnv;
+	for (const key of SERVER_ENV_KEYS) {
+		env[key] = firstValue(platformEnv?.[key], privateEnv[key], process.env[key]);
 	}
 
-	return {};
+	return env;
 }
 
 export function requiredEnv(env: ServerEnv, name: 'FAL_KEY' | 'JOB_TOKEN_SECRET'): string {
