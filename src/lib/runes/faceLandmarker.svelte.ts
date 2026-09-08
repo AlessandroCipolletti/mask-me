@@ -6,23 +6,35 @@ const VISION_BASE_URL = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.
 export class FaceLandmarkerService {
 	modelLoaded = $state(false);
 	error = $state<string | null>(null);
-	landmarksRef: FaceLandmarkRef = { current: null };
+	landmarksRef: FaceLandmarkRef = { current: null, sequence: 0, timestamp: 0 };
 
 	private faceLandmarker: FaceLandmarker | null = null;
 	private requestRef: number = 0;
+	private lastVideoTime = -1;
 
 	async init() {
 		try {
 			const filesetResolver = await FilesetResolver.forVisionTasks(VISION_BASE_URL);
-			this.faceLandmarker = await FaceLandmarker.createFromOptions(filesetResolver, {
+			const options = {
 				baseOptions: {
-					modelAssetPath: `https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task`,
-					delegate: 'GPU'
+					modelAssetPath:
+						'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task',
+					delegate: 'GPU' as const
 				},
 				outputFaceBlendshapes: true,
-				runningMode: 'VIDEO',
+				outputFacialTransformationMatrixes: true,
+				runningMode: 'VIDEO' as const,
 				numFaces: 1
-			});
+			};
+
+			try {
+				this.faceLandmarker = await FaceLandmarker.createFromOptions(filesetResolver, options);
+			} catch {
+				this.faceLandmarker = await FaceLandmarker.createFromOptions(filesetResolver, {
+					...options,
+					baseOptions: { ...options.baseOptions, delegate: 'CPU' }
+				});
+			}
 			this.modelLoaded = true;
 		} catch (err) {
 			console.error(err);
@@ -31,10 +43,25 @@ export class FaceLandmarkerService {
 	}
 
 	startPrediction(videoElement: HTMLVideoElement) {
+		this.stopPrediction();
+		this.lastVideoTime = -1;
+
 		const predict = () => {
-			if (this.faceLandmarker && videoElement && videoElement.readyState >= 2) {
-				const results = this.faceLandmarker.detectForVideo(videoElement, performance.now());
-				this.landmarksRef.current = results;
+			if (
+				this.faceLandmarker &&
+				videoElement.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA &&
+				videoElement.currentTime !== this.lastVideoTime
+			) {
+				try {
+					const timestamp = performance.now();
+					this.landmarksRef.current = this.faceLandmarker.detectForVideo(videoElement, timestamp);
+					this.landmarksRef.sequence += 1;
+					this.landmarksRef.timestamp = timestamp;
+					this.lastVideoTime = videoElement.currentTime;
+				} catch (err) {
+					console.error(err);
+					this.error = 'Face tracking stopped unexpectedly.';
+				}
 			}
 			this.requestRef = requestAnimationFrame(predict);
 		};
@@ -43,6 +70,7 @@ export class FaceLandmarkerService {
 
 	stopPrediction() {
 		if (this.requestRef) cancelAnimationFrame(this.requestRef);
+		this.requestRef = 0;
 	}
 
 	destroy() {

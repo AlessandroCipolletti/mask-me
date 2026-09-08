@@ -11,26 +11,42 @@
 		onError: (msg: string) => void;
 	}>();
 
-	onMount(async () => {
-		try {
-			const stream = await navigator.mediaDevices.getUserMedia({
-				video: {
-					facingMode: 'user',
-					width: { ideal: 1280 },
-					height: { ideal: 720 }
-				}
-			});
+	onMount(() => {
+		let stream: MediaStream | null = null;
+		let disposed = false;
 
-			if (videoElement) {
-				videoElement.srcObject = stream;
-				videoElement.onloadeddata = () => {
-					onCameraReady();
-				};
+		void (async () => {
+			try {
+				stream = await navigator.mediaDevices.getUserMedia({
+					video: {
+						facingMode: 'user',
+						width: { ideal: 1280 },
+						height: { ideal: 720 }
+					}
+				});
+
+				if (disposed) {
+					stream.getTracks().forEach((track) => track.stop());
+					return;
+				}
+
+				if (videoElement) {
+					videoElement.srcObject = stream;
+					videoElement.onloadeddata = () => {
+						onCameraReady();
+					};
+				}
+			} catch (err) {
+				console.error(err);
+				onError('Camera permission denied or camera unavailable.');
 			}
-		} catch (err) {
-			console.error(err);
-			onError('Camera permission denied or camera unavailable.');
-		}
+		})();
+
+		return () => {
+			disposed = true;
+			stream?.getTracks().forEach((track) => track.stop());
+			if (videoElement) videoElement.srcObject = null;
+		};
 	});
 </script>
 

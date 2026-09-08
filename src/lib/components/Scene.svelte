@@ -2,7 +2,8 @@
 	import { Canvas } from '@threlte/core';
 	import { T } from '@threlte/core';
 	import { WebGLRenderer } from 'three';
-	import FaceMask from '$lib/components/FaceMask.svelte';
+	import CharacterRenderer from '$lib/rendering/CharacterRenderer.svelte';
+	import { characterState } from '$lib/runes/characterState.svelte';
 	import type { FaceLandmarkRef } from '$lib/types';
 
 	let { landmarkRef, videoElement, cameraReady } = $props<{
@@ -25,7 +26,12 @@
 		<T.DirectionalLight position={[0, 8, 1]} intensity={1.15} color="#ffffff" />
 
 		{#if cameraReady && videoElement}
-			<FaceMask {landmarkRef} {videoElement} />
+			<CharacterRenderer
+				{landmarkRef}
+				{videoElement}
+				faceTextureUrl={characterState.active.faceTextureUrl}
+				mouthTextureUrl={characterState.active.mouthTextureUrl}
+			/>
 		{/if}
 	</Canvas>
 </div>

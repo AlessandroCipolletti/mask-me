@@ -6,4 +6,8 @@ export interface FaceARState {
 	error: string | null;
 }
 
-export type FaceLandmarkRef = { current: FaceLandmarkerResult | null };
+export type FaceLandmarkRef = {
+	current: FaceLandmarkerResult | null;
+	sequence: number;
+	timestamp: number;
+};

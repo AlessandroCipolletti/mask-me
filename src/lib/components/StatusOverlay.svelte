@@ -22,7 +22,7 @@
 {#if error}
 	<div class="absolute inset-0 z-50 flex items-center justify-center bg-black p-4 text-white">
 		<div class="w-full max-w-md text-center">
-			<h3 class="mb-3 text-sm font-medium text-red-500">Camera unavailable</h3>
+			<h3 class="mb-3 text-sm font-medium text-red-400">Mask Me could not start</h3>
 			<p class="text-sm leading-relaxed text-white/70">{error}</p>
 		</div>
 	</div>

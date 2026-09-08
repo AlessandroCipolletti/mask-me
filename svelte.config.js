@@ -1,14 +1,22 @@
-import adapter from '@sveltejs/adapter-cloudflare';
+import cloudflare from '@sveltejs/adapter-cloudflare';
+import staticAdapter from '@sveltejs/adapter-static';
 import { vitePreprocess } from '@sveltejs/vite-plugin-svelte';
+
+const isCloudflare = process.env.DEPLOY_TARGET === 'cloudflare';
 
 /** @type {import('@sveltejs/kit').Config} */
 const config = {
-	// Consult https://svelte.dev/docs/kit/integrations
-	// for more information about preprocessors
 	preprocess: vitePreprocess(),
 
 	kit: {
-		adapter: adapter()
+		adapter: isCloudflare
+			? cloudflare()
+			: staticAdapter({
+					pages: 'build',
+					assets: 'build',
+					fallback: '200.html',
+					strict: false
+				})
 	}
 };
 
