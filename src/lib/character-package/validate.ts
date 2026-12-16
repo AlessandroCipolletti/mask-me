@@ -1,4 +1,4 @@
-import { PACKAGE_LIMITS, REFERENCE_POSES, V1_PATHS } from '../character/constants';
+import { OPTIONAL_REFERENCE_POSES, PACKAGE_LIMITS, V1_PATHS } from '../character/constants';
 import { validateCharacterManifest } from '../character/manifest.schema';
 import type {
 	CharacterAsset,
@@ -171,23 +171,33 @@ export function toLoadedCharacter(
 		issues
 	);
 
-	const references = {} as Record<(typeof REFERENCE_POSES)[number], CharacterImageAsset>;
-	const landmarks = {} as Record<(typeof REFERENCE_POSES)[number], CharacterJsonAsset>;
-	for (const pose of REFERENCE_POSES) {
+	const references = {} as Record<string, CharacterImageAsset>;
+	const landmarks = {} as Record<string, CharacterJsonAsset>;
+	const optionalReferences = new Set<string>(OPTIONAL_REFERENCE_POSES);
+	for (const declaration of characterPackage.manifest.references) {
+		const { pose } = declaration;
 		const reference = requiredAsset<CharacterImageAsset>(
 			characterPackage,
-			V1_PATHS.reference(pose),
+			declaration.path,
 			'image/png',
 			issues
 		);
-		const landmark = requiredAsset<CharacterJsonAsset>(
-			characterPackage,
-			V1_PATHS.landmarks(pose),
-			'application/json',
-			issues
-		);
 		if (reference) references[pose] = reference;
-		if (landmark) landmarks[pose] = landmark;
+
+		if (!optionalReferences.has(pose)) {
+			const landmark = requiredAsset<CharacterJsonAsset>(
+				characterPackage,
+				V1_PATHS.landmarks(pose),
+				'application/json',
+				issues
+			);
+			if (landmark) landmarks[pose] = landmark;
+		} else {
+			const landmarkAsset = characterPackage.assets.get(V1_PATHS.landmarks(pose));
+			if (landmarkAsset?.mediaType === 'application/json') {
+				landmarks[pose] = landmarkAsset;
+			}
+		}
 	}
 
 	const attachments: CharacterImageAsset[] = [];

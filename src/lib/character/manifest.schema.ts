@@ -3,6 +3,8 @@ import { z } from 'zod';
 import {
 	CHARACTER_FORMAT,
 	CHARACTER_VERSION,
+	OPTIONAL_REFERENCE_POSES,
+	PACKAGE_LIMITS,
 	REFERENCE_POSES,
 	SHA256_PATTERN,
 	V1_PATHS
@@ -53,13 +55,9 @@ export const characterAssetRecordSchema = z.union([
 		.object({
 			path: assetPathSchema,
 			mediaType: imageMediaTypeSchema,
-			bytes: z
-				.number()
-				.int()
-				.positive()
-				.max(32 * 1024 * 1024),
-			width: z.number().int().positive().max(4096),
-			height: z.number().int().positive().max(4096),
+			bytes: z.number().int().positive().max(PACKAGE_LIMITS.maxEntryBytes),
+			width: z.number().int().positive().max(PACKAGE_LIMITS.maxImageDimension),
+			height: z.number().int().positive().max(PACKAGE_LIMITS.maxImageDimension),
 			sha256: sha256Schema
 		})
 		.strict(),
@@ -67,11 +65,7 @@ export const characterAssetRecordSchema = z.union([
 		.object({
 			path: assetPathSchema,
 			mediaType: z.literal('application/json'),
-			bytes: z
-				.number()
-				.int()
-				.positive()
-				.max(32 * 1024 * 1024),
+			bytes: z.number().int().positive().max(PACKAGE_LIMITS.maxEntryBytes),
 			sha256: sha256Schema
 		})
 		.strict()
@@ -84,7 +78,7 @@ const attachmentSchema = z
 			.min(1)
 			.max(64)
 			.regex(/^[A-Za-z0-9][A-Za-z0-9_-]*$/),
-		kind: z.literal('head-silhouette'),
+		kind: z.enum(['head-silhouette', 'head-atlas']),
 		path: safeAttachmentPathSchema,
 		mediaType: imageMediaTypeSchema
 	})
@@ -140,11 +134,26 @@ export const characterManifestV1Schema = z
 						jawOpenThreshold: z.number().finite().min(0).max(1)
 					})
 					.strict(),
+				headBand: z
+					.object({
+						ringCount: z.number().int().positive(),
+						segmentsPerEdge: z.number().int().positive(),
+						atlasWidth: z.number().int().positive().max(PACKAGE_LIMITS.maxImageDimension),
+						atlasHeight: z.number().int().positive().max(PACKAGE_LIMITS.maxImageDimension)
+					})
+					.strict()
+					.optional(),
 				attachments: z.array(attachmentSchema).max(16)
 			})
 			.strict(),
-		references: z.array(referenceImageSchema).length(REFERENCE_POSES.length),
-		assets: z.array(characterAssetRecordSchema).min(13).max(63),
+		references: z
+			.array(referenceImageSchema)
+			.min(REFERENCE_POSES.length - OPTIONAL_REFERENCE_POSES.length)
+			.max(REFERENCE_POSES.length),
+		assets: z
+			.array(characterAssetRecordSchema)
+			.min((REFERENCE_POSES.length - OPTIONAL_REFERENCE_POSES.length) * 2 + 3)
+			.max(63),
 		processor: z
 			.object({
 				name: z.string().min(1).max(120),
@@ -169,7 +178,7 @@ export const characterManifestV1Schema = z
 			}
 			referencePaths.add(reference.path);
 		});
-		if (referencePaths.size !== REFERENCE_POSES.length) {
+		if (referencePaths.size !== manifest.references.length) {
 			context.addIssue({
 				code: z.ZodIssueCode.custom,
 				path: ['references'],
@@ -206,9 +215,12 @@ export const characterManifestV1Schema = z
 			}
 		};
 
-		for (const pose of REFERENCE_POSES) {
-			requireAsset(V1_PATHS.reference(pose), 'image/png');
-			requireAsset(V1_PATHS.landmarks(pose), 'application/json');
+		const optionalReferences = new Set<string>(OPTIONAL_REFERENCE_POSES);
+		for (const reference of manifest.references) {
+			requireAsset(reference.path, 'image/png');
+			if (!optionalReferences.has(reference.pose)) {
+				requireAsset(V1_PATHS.landmarks(reference.pose), 'application/json');
+			}
 		}
 		requireAsset(V1_PATHS.faceTexture, 'image/png');
 		requireAsset(V1_PATHS.mouthTexture, 'image/png');

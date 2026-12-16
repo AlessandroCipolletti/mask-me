@@ -4,7 +4,13 @@ export const REFERENCE_POSES = [
 	'front-open',
 	'left-neutral',
 	'right-neutral',
-	'right-open'
+	'right-open',
+	'left-profile',
+	'right-profile',
+	'front-crown',
+	'front-wide-open',
+	'left-deep-profile',
+	'right-deep-profile'
 ] as const;
 export const referencePoseSchema = z.enum(REFERENCE_POSES);
 export type ReferencePose = z.infer<typeof referencePoseSchema>;

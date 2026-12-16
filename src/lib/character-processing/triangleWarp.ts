@@ -11,7 +11,7 @@ export interface WarpView {
 	opacityForTriangle?: (uvCentroid: Point) => number;
 }
 
-function affineTransform(
+export function affineTransform(
 	source: readonly [Point, Point, Point],
 	destination: readonly [Point, Point, Point]
 ) {
@@ -43,6 +43,41 @@ function expandedTriangle(
 		const length = Math.hypot(x - centerX, y - centerY) || 1;
 		return [x + ((x - centerX) / length) * pixels, y + ((y - centerY) / length) * pixels];
 	}) as unknown as [Point, Point, Point];
+}
+
+/**
+ * Draw one source triangle into the destination triangle it maps to.
+ *
+ * The clip is grown by a fraction of a pixel so neighbouring triangles overlap instead of
+ * leaving a hairline of background between them.
+ */
+export function drawWarpedTriangle(
+	context: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
+	image: CanvasImageSource,
+	source: readonly [Point, Point, Point],
+	destination: readonly [Point, Point, Point]
+): void {
+	const transform = affineTransform(source, destination);
+	if (!transform) return;
+
+	const clip = expandedTriangle(destination, 0.7);
+	context.save();
+	context.beginPath();
+	context.moveTo(clip[0][0], clip[0][1]);
+	context.lineTo(clip[1][0], clip[1][1]);
+	context.lineTo(clip[2][0], clip[2][1]);
+	context.closePath();
+	context.clip();
+	context.setTransform(
+		transform.a,
+		transform.b,
+		transform.c,
+		transform.d,
+		transform.e,
+		transform.f
+	);
+	context.drawImage(image, 0, 0);
+	context.restore();
 }
 
 function createCanvas(size: number): OffscreenCanvas | HTMLCanvasElement {

@@ -3,6 +3,7 @@ import type {
 	ProcessingProgress,
 	ReferencePose
 } from '$lib/character-processing/types';
+import { OPTIONAL_REFERENCE_POSES } from '$lib/character/constants';
 import { processReferencesOffMainThread } from '$lib/character-processing/processInWorker';
 import {
 	cancelImageJob,
@@ -26,12 +27,22 @@ export interface GeneratedCharacter {
 	processed: ProcessedCharacterAssets;
 }
 
+const OPTIONAL_POSES = new Set<ReferencePose>(OPTIONAL_REFERENCE_POSES);
+
 const DEPENDENT_POSES: Array<Exclude<ReferencePose, 'front-neutral'>> = [
 	'front-open',
 	'left-neutral',
 	'right-neutral',
-	'right-open'
+	'right-open',
+	'left-profile',
+	'right-profile',
+	'left-deep-profile',
+	'right-deep-profile',
+	'front-crown',
+	'front-wide-open'
 ];
+
+const TOTAL_REFERENCES = DEPENDENT_POSES.length + 1;
 
 export async function generateCharacter(
 	description: string,
@@ -54,8 +65,8 @@ export async function generateCharacter(
 		onProgress({
 			stage: 'generating',
 			completed: 0,
-			total: 5,
-			message: 'Generating character — 1/5'
+			total: TOTAL_REFERENCES,
+			message: `Generating character — 1/${TOTAL_REFERENCES}`
 		});
 		canonical = await submitAndTrack(submitCanonicalJob(description, turnstileToken, signal));
 		const canonicalResult = await waitForImageJob(canonical, () => undefined, signal);
@@ -64,7 +75,7 @@ export async function generateCharacter(
 		onProgress({
 			stage: 'generating',
 			completed: 1,
-			total: 5,
+			total: TOTAL_REFERENCES,
 			message: 'Canonical character ready'
 		});
 
@@ -85,8 +96,8 @@ export async function generateCharacter(
 						onProgress({
 							stage: 'generating',
 							completed,
-							total: 5,
-							message: `Generating references — ${completed}/5`
+							total: TOTAL_REFERENCES,
+							message: `Generating references — ${completed}/${TOTAL_REFERENCES}`
 						});
 						lastError = null;
 						break;
@@ -95,15 +106,21 @@ export async function generateCharacter(
 						if (signal?.aborted) throw error;
 					}
 				}
-				if (lastError) throw lastError;
+				if (lastError) {
+					if (OPTIONAL_POSES.has(pose)) {
+						console.warn(`Optional reference ${pose} could not be generated:`, lastError);
+						continue;
+					}
+					throw lastError;
+				}
 			}
 		};
-		await Promise.all([worker(), worker()]);
+		await Promise.all([worker(), worker(), worker()]);
 
 		onProgress({
 			stage: 'detecting',
-			completed: 5,
-			total: 5,
+			completed: TOTAL_REFERENCES,
+			total: TOTAL_REFERENCES,
 			message: 'Building the face mask from the generated images'
 		});
 		const processed = await processReferencesOffMainThread(references, (progress) => {

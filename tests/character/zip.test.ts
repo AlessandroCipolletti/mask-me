@@ -31,7 +31,7 @@ describe('safe character ZIP import/export', () => {
 		expect(result.status).toBe('current');
 		if (result.status === 'current') {
 			expect(result.loaded.manifest.characterId).toBe(fixture.manifest.characterId);
-			expect(result.loaded.assets.references['right-open'].mediaType).toBe('image/png');
+			expect(result.loaded.assets.references['right-open']?.mediaType).toBe('image/png');
 			expect(result.loaded.assets.faceMapping.value).toEqual({ topology: 1 });
 		}
 	});

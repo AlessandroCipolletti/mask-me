@@ -1,4 +1,5 @@
 import type { CharacterPackage, LoadedCharacter, ManifestIssue } from '$lib/character';
+import { HEAD_ATLAS_PATH } from '$lib/character';
 import { characterState } from '$lib/runes/characterState.svelte';
 import { toLoadedCharacter } from './validate';
 
@@ -28,6 +29,11 @@ export function activateCharacterPackage(
 		loaded.assets.mouthInterior.bytes,
 		loaded.assets.mouthInterior.mediaType
 	);
+	// Only the head-local atlas is understood here. Older packages shipped a flat crop at a
+	// different path, and rendering it with atlas coordinates would smear it over the skull.
+	const headAsset =
+		loaded.assets.attachments.find((asset) => asset.path === HEAD_ATLAS_PATH) ?? null;
+	const headTextureUrl = headAsset ? imageUrl(headAsset.bytes, headAsset.mediaType) : null;
 
 	try {
 		characterState.activate({
@@ -35,11 +41,13 @@ export function activateCharacterPackage(
 			displayName: loaded.manifest.displayName,
 			faceTextureUrl,
 			mouthTextureUrl,
+			headTextureUrl,
 			downloadBlob
 		});
 	} catch (error) {
 		URL.revokeObjectURL(faceTextureUrl);
 		URL.revokeObjectURL(mouthTextureUrl);
+		if (headTextureUrl) URL.revokeObjectURL(headTextureUrl);
 		throw error;
 	}
 }

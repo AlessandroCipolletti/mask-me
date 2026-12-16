@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
-import { REFERENCE_POSES, validateCharacterManifest } from '../../src/lib/character';
+import {
+	OPTIONAL_REFERENCE_POSES,
+	REFERENCE_POSES,
+	validateCharacterManifest
+} from '../../src/lib/character';
 import { characterFixture } from './fixture';
 
 describe('v1 character manifest', () => {
@@ -27,7 +31,10 @@ describe('v1 character manifest', () => {
 		const fixture = await characterFixture();
 		const result = validateCharacterManifest({
 			...fixture.manifest,
-			references: fixture.manifest.references.slice(0, REFERENCE_POSES.length - 1)
+			references: fixture.manifest.references.slice(
+				0,
+				REFERENCE_POSES.length - OPTIONAL_REFERENCE_POSES.length - 1
+			)
 		});
 
 		expect(result.status).toBe('corrupt');

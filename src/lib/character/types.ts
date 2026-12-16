@@ -40,7 +40,7 @@ export type CharacterAssetRecord = CharacterImageAssetRecord | CharacterJsonAsse
 
 export interface CharacterAttachment {
 	readonly id: string;
-	readonly kind: 'head-silhouette';
+	readonly kind: 'head-silhouette' | 'head-atlas';
 	readonly path: AttachmentPath;
 	readonly mediaType: CharacterImageMediaType;
 }
@@ -83,6 +83,12 @@ export interface CharacterManifest {
 			readonly texture: 'textures/mouth-interior.png';
 			readonly jawOpenThreshold: number;
 		};
+		readonly headBand?: {
+			readonly ringCount: number;
+			readonly segmentsPerEdge: number;
+			readonly atlasWidth: number;
+			readonly atlasHeight: number;
+		};
 		readonly attachments: readonly CharacterAttachment[];
 	};
 	readonly references: readonly ReferenceImage[];
@@ -123,8 +129,8 @@ export interface LoadedCharacterAssets {
 	readonly faceTexture: CharacterImageAsset;
 	readonly mouthInterior: CharacterImageAsset;
 	readonly faceMapping: CharacterJsonAsset;
-	readonly references: Readonly<Record<ReferencePose, CharacterImageAsset>>;
-	readonly landmarks: Readonly<Record<ReferencePose, CharacterJsonAsset>>;
+	readonly references: Readonly<Partial<Record<ReferencePose, CharacterImageAsset>>>;
+	readonly landmarks: Readonly<Partial<Record<ReferencePose, CharacterJsonAsset>>>;
 	readonly attachments: readonly CharacterImageAsset[];
 }
 

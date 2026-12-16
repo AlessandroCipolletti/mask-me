@@ -12,6 +12,8 @@ export interface FaceProjection {
 	offsetX?: number;
 	offsetY?: number;
 	offsetZ?: number;
+	/** Caps how many landmarks are written when the target holds extra vertices. */
+	vertexCount?: number;
 }
 
 export function projectFaceLandmarks(
@@ -30,7 +32,8 @@ export function projectFaceLandmarks(
 		depthScale = 1,
 		offsetX = 0,
 		offsetY = 0,
-		offsetZ = 0
+		offsetZ = 0,
+		vertexCount = Number.POSITIVE_INFINITY
 	} = options;
 
 	const height = 2 * Math.tan(verticalFovRadians / 2) * cameraDistance;
@@ -45,7 +48,7 @@ export function projectFaceLandmarks(
 		else scaleX = height * videoAspect;
 	}
 
-	const count = Math.min(landmarks.length, target.length / 3);
+	const count = Math.min(landmarks.length, target.length / 3, vertexCount);
 	for (let index = 0; index < count; index += 1) {
 		const landmark = landmarks[index];
 		const z = -landmark.z * scaleX * scale * depthScale + offsetZ;

@@ -6,6 +6,13 @@
 	import { projectFaceLandmarks } from './projectFaceLandmarks';
 	import { normalizedMouthAperture } from '$lib/character-processing/qualityGates';
 	import { FACE_VERTEX_COUNT } from './faceTopology';
+	import {
+		INNER_LIP_RING,
+		MOUTH_INDICES,
+		MOUTH_UVS,
+		MOUTH_VERTEX_COUNT,
+		updateMouthCavity
+	} from './mouthTopology';
 
 	let { landmarkRef, videoElement, textureUrl } = $props<{
 		landmarkRef: FaceLandmarkRef;
@@ -13,12 +20,17 @@
 		textureUrl: string | null;
 	}>();
 
-	const { camera, size } = useThrelte();
+	/** How deep the cavity runs, relative to how far the lips have parted. */
+	const DEPTH_PER_APERTURE = 1.35;
+
+	/** Deepest the cavity may go, relative to the width of the mouth. */
+	const MAX_DEPTH_RATIO = 0.62;
+
+	const LIP_CORNERS = [78, 308] as const;
+
+	const { camera, renderer, size } = useThrelte();
 	const projectedFace = new Float32Array(FACE_VERTEX_COUNT * 3);
-	const positions = new Float32Array(5 * 3);
-	const uvs = new Float32Array([0, 0.5, 0.5, 0, 1, 0.5, 0.5, 1, 0.5, 0.5]);
-	const indices = new Uint16Array([0, 1, 4, 1, 2, 4, 2, 3, 4, 3, 0, 4]);
-	const mouthLandmarks = [78, 13, 308, 14] as const;
+	const positions = new Float32Array(MOUTH_VERTEX_COUNT * 3);
 	let mesh = $state<THREE.Mesh>();
 	let geometry = $state<THREE.BufferGeometry>();
 	let material = $state<THREE.MeshBasicMaterial>();
@@ -32,6 +44,36 @@
 				(category: { categoryName: string; score: number }) => category.categoryName === 'jawOpen'
 			)?.score ?? 0
 		);
+	}
+
+	function lipGap(): number {
+		let widest = 0;
+		let tallest = 0;
+		const left = LIP_CORNERS[0] * 3;
+		const rightCorner = LIP_CORNERS[1] * 3;
+		widest = Math.hypot(
+			projectedFace[left] - projectedFace[rightCorner],
+			projectedFace[left + 1] - projectedFace[rightCorner + 1],
+			projectedFace[left + 2] - projectedFace[rightCorner + 2]
+		);
+
+		// The ring starts at the middle of the lower lip and runs all the way round, so the
+		// point facing any given one is exactly half a loop away. The opening is the widest
+		// of those spans.
+		const half = INNER_LIP_RING.length / 2;
+		for (let index = 0; index < half; index += 1) {
+			const upper = INNER_LIP_RING[index] * 3;
+			const lower = INNER_LIP_RING[index + half] * 3;
+			tallest = Math.max(
+				tallest,
+				Math.hypot(
+					projectedFace[upper] - projectedFace[lower],
+					projectedFace[upper + 1] - projectedFace[lower + 1],
+					projectedFace[upper + 2] - projectedFace[lower + 2]
+				)
+			);
+		}
+		return Math.min(tallest * DEPTH_PER_APERTURE, widest * MAX_DEPTH_RATIO);
 	}
 
 	$effect(() => {
@@ -52,6 +94,9 @@
 			}
 			loaded.flipY = false;
 			loaded.colorSpace = THREE.SRGBColorSpace;
+			loaded.anisotropy = renderer?.capabilities.getMaxAnisotropy() ?? 8;
+			loaded.minFilter = THREE.LinearMipmapLinearFilter;
+			loaded.magFilter = THREE.LinearFilter;
 			texture = loaded;
 			if (material) {
 				material.map = loaded;
@@ -64,9 +109,15 @@
 		};
 	});
 
+	// Without a character the cavity still runs, just unpainted: the plain mask has the same
+	// hole between its lips and a dark recess behind it beats a window onto the real mouth.
+	$effect(() => {
+		if (material) material.color.set(textureUrl ? '#ffffff' : '#160806');
+	});
+
 	useTask(() => {
 		const face = landmarkRef.current?.faceLandmarks[0];
-		if (!face || !geometry || !mesh || !textureUrl) {
+		if (!face || !geometry || !mesh) {
 			if (mesh) mesh.visible = false;
 			return;
 		}
@@ -74,7 +125,7 @@
 		lastSequence = landmarkRef.sequence;
 
 		const aperture = normalizedMouthAperture(face);
-		mesh.visible = aperture > 0.025 || jawOpenScore() > 0.06;
+		mesh.visible = aperture > 0.02 || jawOpenScore() > 0.05;
 		if (!mesh.visible) return;
 
 		const activeCamera = $camera as THREE.PerspectiveCamera;
@@ -87,17 +138,7 @@
 			videoHeight: videoElement.videoHeight
 		});
 
-		for (let index = 0; index < mouthLandmarks.length; index += 1) {
-			const sourceOffset = mouthLandmarks[index] * 3;
-			const targetOffset = index * 3;
-			positions[targetOffset] = projectedFace[sourceOffset];
-			positions[targetOffset + 1] = projectedFace[sourceOffset + 1];
-			positions[targetOffset + 2] = projectedFace[sourceOffset + 2] - 0.035;
-		}
-		positions[12] = (positions[0] + positions[3] + positions[6] + positions[9]) / 4;
-		positions[13] = (positions[1] + positions[4] + positions[7] + positions[10]) / 4;
-		positions[14] = (positions[2] + positions[5] + positions[8] + positions[11]) / 4 - 0.01;
-
+		updateMouthCavity(projectedFace, lipGap(), positions);
 		(geometry.getAttribute('position') as THREE.BufferAttribute).needsUpdate = true;
 	});
 
@@ -108,23 +149,40 @@
 	});
 </script>
 
-<T.Mesh bind:ref={mesh} renderOrder={0}>
+<T.Mesh bind:ref={mesh} renderOrder={0} frustumCulled={false}>
 	<T.BufferGeometry bind:ref={geometry}>
 		<T.BufferAttribute
 			args={[positions, 3]}
 			attach="attributes.position"
-			count={5}
+			count={MOUTH_VERTEX_COUNT}
 			itemSize={3}
 			usage={THREE.DynamicDrawUsage}
 		/>
-		<T.BufferAttribute args={[uvs, 2]} attach="attributes.uv" count={5} itemSize={2} />
-		<T.BufferAttribute args={[indices, 1]} attach="index" count={indices.length} itemSize={1} />
+		<T.BufferAttribute
+			args={[MOUTH_UVS, 2]}
+			attach="attributes.uv"
+			count={MOUTH_VERTEX_COUNT}
+			itemSize={2}
+		/>
+		<T.BufferAttribute
+			args={[MOUTH_INDICES, 1]}
+			attach="index"
+			count={MOUTH_INDICES.length}
+			itemSize={1}
+		/>
 	</T.BufferGeometry>
+	<!--
+		The cavity is real geometry sunk behind the lips, so it can be opaque and let the
+		depth buffer decide what the mask hides. A back-facing polygon offset keeps the rim,
+		which is coplanar with the hole it seals, from fighting the face for the same pixels.
+	-->
 	<T.MeshBasicMaterial
 		bind:ref={material}
-		color="#160806"
+		color="#ffffff"
 		side={THREE.DoubleSide}
-		depthWrite={false}
-		transparent={true}
+		toneMapped={false}
+		polygonOffset={true}
+		polygonOffsetFactor={1}
+		polygonOffsetUnits={1}
 	/>
 </T.Mesh>

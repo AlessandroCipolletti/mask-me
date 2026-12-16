@@ -1,14 +1,7 @@
 import type { NormalizedLandmark } from '@mediapipe/tasks-vision';
+import type { ReferencePose } from '$lib/character/constants';
 
-export const REFERENCE_POSES = [
-	'front-neutral',
-	'front-open',
-	'left-neutral',
-	'right-neutral',
-	'right-open'
-] as const;
-
-export type ReferencePose = (typeof REFERENCE_POSES)[number];
+export type { ReferencePose };
 
 export interface DetectedReference {
 	pose: ReferencePose;
@@ -29,11 +22,19 @@ export interface ProcessingProgress {
 export interface ProcessedCharacterAssets {
 	faceTexture: Blob;
 	mouthTexture: Blob | null;
+	headTexture: Blob | null;
 	mapping: {
 		topologyId: string;
 		topologyVersion: number;
 		triangleCount: number;
 		textureSize: number;
+		headAtlasSize?: number;
+		headBand?: {
+			ringCount: number;
+			segmentsPerEdge: number;
+			atlasWidth: number;
+			atlasHeight: number;
+		};
 		views: Array<{
 			pose: ReferencePose;
 			landmarks: Array<[number, number, number]>;

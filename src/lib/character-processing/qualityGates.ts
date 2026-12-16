@@ -36,6 +36,15 @@ export function validateReferenceLandmarks(
 		};
 	}
 
+	// Steep poses legitimately collapse part of the mesh, so the geometric gates loosen for
+	// them. A profile also foreshortens the eye span; a downward tilt does not, because the
+	// eyes stay side by side, so that gate only moves for profiles.
+	const isDeepProfile = pose === 'left-deep-profile' || pose === 'right-deep-profile';
+	const isProfile = isDeepProfile || pose === 'left-profile' || pose === 'right-profile';
+	const isTilted = pose === 'front-crown';
+	const maxCollapsedTriangles = isDeepProfile ? 260 : isProfile ? 180 : isTilted ? 80 : 8;
+	const minEyeDistance = isDeepProfile ? 0.035 : isProfile ? 0.07 : 0.12;
+
 	const face = landmarks.slice(0, FACE_VERTEX_COUNT);
 	if (face.some((point) => !Number.isFinite(point.x + point.y + point.z))) {
 		errors.push('Face landmarks contain invalid coordinates.');
@@ -54,15 +63,25 @@ export function validateReferenceLandmarks(
 		const twiceArea = Math.abs((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x));
 		if (twiceArea < 1e-7) degenerateTriangles += 1;
 	}
-	if (degenerateTriangles > 8) errors.push('Too many face triangles are collapsed.');
+	if (degenerateTriangles > maxCollapsedTriangles) {
+		errors.push('Too many face triangles are collapsed.');
+	}
 
 	const mouthAperture = normalizedMouthAperture(face);
-	const expectsOpen = pose === 'front-open' || pose === 'right-open';
-	if (expectsOpen && mouthAperture < 0.075) errors.push('The generated mouth is not clearly open.');
+	// The wide gape is the only view of the mouth interior, so a merely parted jaw there
+	// would leave the cavity texture with nothing to show.
+	const expectsGape = pose === 'front-wide-open';
+	const expectsOpen = expectsGape || pose === 'front-open' || pose === 'right-open';
+	// Twice what a merely parted jaw has to clear. Any higher and a perfectly usable gape
+	// would throw away the whole reference set, which by then has already been paid for.
+	const minAperture = expectsGape ? 0.15 : 0.075;
+	if (expectsOpen && mouthAperture < minAperture) {
+		errors.push('The generated mouth is not clearly open.');
+	}
 	if (!expectsOpen && mouthAperture > 0.11) errors.push('The generated mouth should be closed.');
 
 	const eyeDistance = distance(face[LEFT_EYE_OUTER], face[RIGHT_EYE_OUTER]);
-	if (eyeDistance < 0.12) errors.push('The face is too small or too steeply angled.');
+	if (eyeDistance < minEyeDistance) errors.push('The face is too small or too steeply angled.');
 
 	return { ok: errors.length === 0, errors, mouthAperture };
 }

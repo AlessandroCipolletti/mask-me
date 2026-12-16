@@ -6,10 +6,20 @@ export const REFERENCE_POSES = [
 	'front-open',
 	'left-neutral',
 	'right-neutral',
-	'right-open'
+	'right-open',
+	'left-profile',
+	'right-profile',
+	'front-crown',
+	'front-wide-open',
+	'left-deep-profile',
+	'right-deep-profile'
 ] as const;
 
 export type ReferencePose = (typeof REFERENCE_POSES)[number];
+
+/** Steeper side views. The bake uses them when present; a failed detect does not abort. */
+export const OPTIONAL_REFERENCE_POSES = ['left-deep-profile', 'right-deep-profile'] as const;
+export type OptionalReferencePose = (typeof OPTIONAL_REFERENCE_POSES)[number];
 
 export const V1_PATHS = {
 	manifest: 'manifest.json',
@@ -20,6 +30,9 @@ export const V1_PATHS = {
 	landmarks: (pose: ReferencePose) => `mapping/landmarks/${pose}.json` as const
 } as const;
 
+/** Head-local texture that wraps the mask past the face: ears, hair, crown and nape. */
+export const HEAD_ATLAS_PATH = 'attachments/head-atlas.png' as const;
+
 export const V1_DIRECTORIES = new Set([
 	'references/',
 	'textures/',
@@ -28,11 +41,15 @@ export const V1_DIRECTORIES = new Set([
 	'attachments/'
 ]);
 
+/**
+ * Package ceilings. They have to clear the baked textures, which are deliberately large:
+ * a 4096px face atlas plus a 2048px head atlas, both lossless PNG.
+ */
 export const PACKAGE_LIMITS = {
-	maxCompressedBytes: 80 * 1024 * 1024,
-	maxUncompressedBytes: 160 * 1024 * 1024,
+	maxCompressedBytes: 144 * 1024 * 1024,
+	maxUncompressedBytes: 288 * 1024 * 1024,
 	maxEntries: 64,
-	maxEntryBytes: 32 * 1024 * 1024,
+	maxEntryBytes: 48 * 1024 * 1024,
 	maxManifestBytes: 1024 * 1024,
 	maxImageDimension: 4096
 } as const;

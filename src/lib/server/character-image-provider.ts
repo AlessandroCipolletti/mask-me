@@ -25,13 +25,20 @@ export interface CharacterImageProvider {
 	cancel(job: ProviderJob): Promise<void>;
 }
 
+/**
+ * 4K square PNGs. The face atlas is baked at 4096px, so anything smaller is upsampled
+ * before it ever reaches the mask. `thinking_level` buys noticeably better adherence to
+ * the pose instructions, which matters because every view is projected onto one fitted
+ * head and a wrong angle shows up as a smear.
+ */
 const OUTPUT_OPTIONS = {
 	aspect_ratio: '1:1',
-	resolution: '2K',
+	resolution: '4K',
 	output_format: 'png',
 	num_images: 1,
 	enable_web_search: false,
-	limit_generations: true
+	limit_generations: true,
+	thinking_level: 'high'
 } as const;
 
 export class FalCharacterImageProvider implements CharacterImageProvider {

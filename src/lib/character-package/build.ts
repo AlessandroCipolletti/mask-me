@@ -1,4 +1,5 @@
 import {
+	HEAD_ATLAS_PATH,
 	REFERENCE_POSES,
 	V1_PATHS,
 	type CharacterAsset,
@@ -6,6 +7,7 @@ import {
 	type CharacterPackage,
 	type ReferencePose
 } from '$lib/character';
+import { OPTIONAL_REFERENCE_POSES } from '$lib/character/constants';
 import type { GeneratedCharacter } from '$lib/api/generateCharacter';
 import { assetMap, assetRecord, createCharacterAsset } from './assets';
 
@@ -13,6 +15,52 @@ const encoder = new TextEncoder();
 
 async function bytes(blob: Blob): Promise<Uint8Array> {
 	return new Uint8Array(await blob.arrayBuffer());
+}
+
+/**
+ * Longest edge kept for the reference images stored inside the package.
+ *
+ * References are generated at 4K so the baked textures get every pixel of detail, but
+ * eight 4K PNGs would blow past the package size limits on their own. Nothing renders
+ * from them — the mask is driven entirely by the baked atlases — so they are kept only
+ * as readable provenance of what the model produced.
+ */
+const STORED_REFERENCE_EDGE = 1280;
+
+async function storedReference(blob: Blob): Promise<Uint8Array> {
+	if (typeof createImageBitmap !== 'function') return bytes(blob);
+
+	const source = await createImageBitmap(blob);
+	try {
+		const longest = Math.max(source.width, source.height);
+		if (longest <= STORED_REFERENCE_EDGE) return bytes(blob);
+
+		const scale = STORED_REFERENCE_EDGE / longest;
+		const width = Math.max(1, Math.round(source.width * scale));
+		const height = Math.max(1, Math.round(source.height * scale));
+		const canvas =
+			typeof OffscreenCanvas !== 'undefined'
+				? new OffscreenCanvas(width, height)
+				: Object.assign(document.createElement('canvas'), { width, height });
+		const context = canvas.getContext('2d') as
+			| CanvasRenderingContext2D
+			| OffscreenCanvasRenderingContext2D
+			| null;
+		if (!context) return bytes(blob);
+		context.imageSmoothingEnabled = true;
+		context.imageSmoothingQuality = 'high';
+		context.drawImage(source, 0, 0, width, height);
+
+		const resized =
+			canvas instanceof OffscreenCanvas
+				? await canvas.convertToBlob({ type: 'image/png' })
+				: await new Promise<Blob | null>((resolve) =>
+						(canvas as HTMLCanvasElement).toBlob(resolve, 'image/png')
+					);
+		return resized ? bytes(resized) : bytes(blob);
+	} finally {
+		source.close();
+	}
 }
 
 function jsonBytes(value: unknown): Uint8Array {
@@ -31,9 +79,16 @@ export async function buildCharacterPackage(
 	const assets: CharacterAsset[] = [];
 	for (const pose of REFERENCE_POSES) {
 		const reference = generated.references.get(pose);
-		if (!reference) throw new Error(`Missing generated reference: ${pose}.`);
+		if (!reference) {
+			if ((OPTIONAL_REFERENCE_POSES as readonly string[]).includes(pose)) continue;
+			throw new Error(`Missing generated reference: ${pose}.`);
+		}
 		assets.push(
-			await createCharacterAsset(V1_PATHS.reference(pose), await bytes(reference), 'image/png')
+			await createCharacterAsset(
+				V1_PATHS.reference(pose),
+				await storedReference(reference),
+				'image/png'
+			)
 		);
 	}
 
@@ -52,6 +107,15 @@ export async function buildCharacterPackage(
 			'image/png'
 		)
 	);
+	if (generated.processed.headTexture) {
+		assets.push(
+			await createCharacterAsset(
+				HEAD_ATLAS_PATH,
+				await bytes(generated.processed.headTexture),
+				'image/png'
+			)
+		);
+	}
 
 	const mappingAsset = await createCharacterAsset(
 		V1_PATHS.faceMapping,
@@ -60,14 +124,12 @@ export async function buildCharacterPackage(
 	);
 	assets.push(mappingAsset);
 
-	for (const pose of REFERENCE_POSES) {
-		const view = generated.processed.mapping.views.find((item) => item.pose === pose);
-		if (!view) throw new Error(`Missing generated landmarks: ${pose}.`);
+	for (const view of generated.processed.mapping.views) {
 		assets.push(
 			await createCharacterAsset(
-				V1_PATHS.landmarks(pose),
+				V1_PATHS.landmarks(view.pose),
 				jsonBytes({
-					pose,
+					pose: view.pose,
 					landmarks: view.landmarks,
 					matrix: view.matrix,
 					yawDegrees: view.yawDegrees,
@@ -107,12 +169,24 @@ export async function buildCharacterPackage(
 				texture: V1_PATHS.mouthTexture,
 				jawOpenThreshold: 0.08
 			},
-			attachments: []
+			headBand: generated.processed.mapping.headBand,
+			attachments: generated.processed.headTexture
+				? [
+						{
+							id: 'head-atlas',
+							kind: 'head-atlas',
+							path: HEAD_ATLAS_PATH,
+							mediaType: 'image/png'
+						}
+					]
+				: []
 		},
-		references: REFERENCE_POSES.map((pose: ReferencePose) => ({
-			pose,
-			path: V1_PATHS.reference(pose)
-		})),
+		references: REFERENCE_POSES.filter((pose: ReferencePose) => generated.references.has(pose)).map(
+			(pose: ReferencePose) => ({
+				pose,
+				path: V1_PATHS.reference(pose)
+			})
+		),
 		assets: assets.map(assetRecord),
 		processor: { name: 'mask-me-character-processor', version: 1 },
 		metadata: { generatedReferenceCount: REFERENCE_POSES.length }

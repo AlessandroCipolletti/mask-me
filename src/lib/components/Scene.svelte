@@ -14,7 +14,13 @@
 </script>
 
 <div class="absolute inset-0 z-10">
-	<Canvas createRenderer={(canvas) => new WebGLRenderer({ canvas, alpha: true, antialias: true })}>
+	<Canvas
+		createRenderer={(canvas) => {
+			const renderer = new WebGLRenderer({ canvas, alpha: true, antialias: true });
+			renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+			return renderer;
+		}}
+	>
 		<T.PerspectiveCamera makeDefault position={[0, 0, 5]} fov={50} />
 
 		<T.AmbientLight intensity={0.42} color="#ffffff" />
@@ -31,6 +37,7 @@
 				{videoElement}
 				faceTextureUrl={characterState.active.faceTextureUrl}
 				mouthTextureUrl={characterState.active.mouthTextureUrl}
+				headTextureUrl={characterState.active.headTextureUrl}
 			/>
 		{/if}
 	</Canvas>

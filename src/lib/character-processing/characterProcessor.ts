@@ -3,72 +3,38 @@ import {
 	FACE_TOPOLOGY_VERSION,
 	FACE_TRIANGLE_COUNT
 } from '$lib/rendering/faceTopology';
+import { SKULL_RING_COUNT, SKULL_SEGMENTS_PER_EDGE } from '$lib/rendering/headTopology';
+import { OPTIONAL_REFERENCE_POSES, type ReferencePose } from '$lib/character/constants';
+import { bakeHeadAtlas, HEAD_ATLAS_HEIGHT, HEAD_ATLAS_SIZE, HEAD_ATLAS_WIDTH } from './headAtlas';
 import { ReferenceImageLandmarker } from './imageLandmarker';
+import { bakeMouthAtlas } from './mouthAtlas';
 import { canvasToPng, warpViewsToCanonicalAtlas, type WarpView } from './triangleWarp';
-import type {
-	DetectedReference,
-	ProcessedCharacterAssets,
-	ProcessingProgress,
-	ReferencePose
-} from './types';
+import type { DetectedReference, ProcessedCharacterAssets, ProcessingProgress } from './types';
 
-const MOUTH_LANDMARKS = [
-	78, 191, 80, 81, 82, 13, 312, 311, 310, 415, 308, 324, 318, 402, 317, 14, 87, 178, 88, 95
-] as const;
+const FACE_ATLAS_SIZE = 4096;
+const OPTIONAL_POSES = new Set<ReferencePose>(OPTIONAL_REFERENCE_POSES);
+
+/**
+ * Where a turned view is allowed to take over the face atlas, in atlas u.
+ *
+ * The outer eye corner sits at u = 0.28 and the temple runs from 0.105 out to the edge, so
+ * the ramp has to be spent before it reaches the eye. The frontal photo sees the eyes dead
+ * on and a turned view cannot improve on that; letting one bleed that far in only doubles
+ * every eyelash a fraction of a pixel out of register.
+ */
+const EYE_EDGE = 0.3;
+const TEMPLE = 0.06;
+const SIDE_VIEW_SHARE = 0.72;
+
+/** How much of the atlas a turned view claims at `u`, mirrored for the right-hand view. */
+export function sideViewShare(u: number, mirrored: boolean): number {
+	const position = mirrored ? 1 - u : u;
+	return smoothstep(EYE_EDGE, TEMPLE, position) * SIDE_VIEW_SHARE;
+}
 
 function smoothstep(edge0: number, edge1: number, value: number): number {
 	const amount = Math.max(0, Math.min(1, (value - edge0) / (edge1 - edge0)));
 	return amount * amount * (3 - 2 * amount);
-}
-
-function createMouthTexture(
-	reference: DetectedReference,
-	angledReference: DetectedReference
-): OffscreenCanvas | HTMLCanvasElement {
-	const canvas =
-		typeof OffscreenCanvas !== 'undefined'
-			? new OffscreenCanvas(512, 256)
-			: Object.assign(document.createElement('canvas'), { width: 512, height: 256 });
-	const context = canvas.getContext('2d') as
-		| CanvasRenderingContext2D
-		| OffscreenCanvasRenderingContext2D
-		| null;
-	if (!context) throw new Error('Canvas 2D is unavailable.');
-	context.clearRect(0, 0, 512, 256);
-
-	const drawReference = (item: DetectedReference, alpha: number, rightHalfOnly = false) => {
-		const points = MOUTH_LANDMARKS.map((index) => item.landmarks[index]);
-		const minX = Math.min(...points.map((point) => point.x));
-		const maxX = Math.max(...points.map((point) => point.x));
-		const minY = Math.min(...points.map((point) => point.y));
-		const maxY = Math.max(...points.map((point) => point.y));
-		const paddingX = (maxX - minX) * 0.18;
-		const paddingY = (maxY - minY) * 0.3;
-		const sourceX = Math.max(0, (minX - paddingX) * item.image.width);
-		const sourceY = Math.max(0, (minY - paddingY) * item.image.height);
-		const sourceWidth = Math.min(
-			item.image.width - sourceX,
-			(maxX - minX + paddingX * 2) * item.image.width
-		);
-		const sourceHeight = Math.min(
-			item.image.height - sourceY,
-			(maxY - minY + paddingY * 2) * item.image.height
-		);
-
-		context.save();
-		context.globalAlpha = alpha;
-		if (rightHalfOnly) {
-			context.beginPath();
-			context.rect(256, 0, 256, 256);
-			context.clip();
-		}
-		context.drawImage(item.image, sourceX, sourceY, sourceWidth, sourceHeight, 0, 0, 512, 256);
-		context.restore();
-	};
-
-	drawReference(reference, 1);
-	drawReference(angledReference, 0.28, true);
-	return canvas;
 }
 
 export async function processCharacterReferences(
@@ -80,7 +46,13 @@ export async function processCharacterReferences(
 		'front-open',
 		'left-neutral',
 		'right-neutral',
-		'right-open'
+		'right-open',
+		'left-profile',
+		'right-profile',
+		'left-deep-profile',
+		'right-deep-profile',
+		'front-crown',
+		'front-wide-open'
 	];
 	const landmarker = new ReferenceImageLandmarker();
 	const detected: DetectedReference[] = [];
@@ -89,22 +61,31 @@ export async function processCharacterReferences(
 		for (let index = 0; index < orderedPoses.length; index += 1) {
 			const pose = orderedPoses[index];
 			const blob = references.get(pose);
-			if (!blob) throw new Error(`Missing required reference: ${pose}.`);
+			if (!blob) {
+				if (OPTIONAL_POSES.has(pose)) continue;
+				throw new Error(`Missing required reference: ${pose}.`);
+			}
 			onProgress?.({
 				stage: 'detecting',
 				completed: index,
 				total: orderedPoses.length,
 				message: `Checking ${pose.replaceAll('-', ' ')}`
 			});
-			detected.push(await landmarker.detect(blob, pose));
+			try {
+				detected.push(await landmarker.detect(blob, pose));
+			} catch (error) {
+				if (!OPTIONAL_POSES.has(pose)) throw error;
+				console.warn(`Skipping optional reference ${pose}:`, error);
+			}
 		}
 
 		const front = detected.find((item) => item.pose === 'front-neutral');
 		const left = detected.find((item) => item.pose === 'left-neutral');
 		const right = detected.find((item) => item.pose === 'right-neutral');
-		const open = detected.find((item) => item.pose === 'front-open');
-		const rightOpen = detected.find((item) => item.pose === 'right-open');
-		if (!front || !left || !right || !open || !rightOpen) {
+		const leftProfile = detected.find((item) => item.pose === 'left-profile');
+		const rightProfile = detected.find((item) => item.pose === 'right-profile');
+		const wideOpen = detected.find((item) => item.pose === 'front-wide-open');
+		if (!front || !left || !right || !leftProfile || !rightProfile || !wideOpen) {
 			throw new Error('Reference set is incomplete.');
 		}
 
@@ -114,6 +95,12 @@ export async function processCharacterReferences(
 			total: 1,
 			message: 'Building face texture'
 		});
+		// Only the frontal photo and the two shallow turns touch the face atlas. The atlas
+		// covers the face oval and nothing else, and a thirty degree turn already shows all
+		// of it, so a steeper view can add no detail — it can only misregister. That matters
+		// most at the temples, which sit at the very edge of the atlas: there the face is so
+		// foreshortened that the eye is a few percent of the image away from the temple, and
+		// a small landmark error is enough to warp the eye onto the temple triangles.
 		const views: WarpView[] = [
 			{
 				image: front.image,
@@ -126,29 +113,46 @@ export async function processCharacterReferences(
 				width: left.image.width,
 				height: left.image.height,
 				landmarks: left.landmarks,
-				opacityForTriangle: ([u]) => smoothstep(0.44, 0.12, u) * 0.72
+				opacityForTriangle: ([u]) => sideViewShare(u, false)
 			},
 			{
 				image: right.image,
 				width: right.image.width,
 				height: right.image.height,
 				landmarks: right.landmarks,
-				opacityForTriangle: ([u]) => smoothstep(0.56, 0.88, u) * 0.72
+				opacityForTriangle: ([u]) => sideViewShare(u, true)
 			}
 		];
-		const faceTexture = await canvasToPng(warpViewsToCanonicalAtlas(views, 2048));
+		const faceTexture = await canvasToPng(warpViewsToCanonicalAtlas(views, FACE_ATLAS_SIZE));
 
 		onProgress?.({ stage: 'baking-mouth', completed: 0, total: 1, message: 'Building mouth' });
-		const mouthTexture = await canvasToPng(createMouthTexture(open, rightOpen));
+		const mouthTexture = await canvasToPng(bakeMouthAtlas(wideOpen));
+
+		const headTexture = await bakeHeadAtlas(detected, (completed, total) => {
+			onProgress?.({
+				stage: 'baking-face',
+				completed,
+				total,
+				message: `Wrapping the head — view ${completed}/${total}`
+			});
+		});
 
 		return {
 			faceTexture,
 			mouthTexture,
+			headTexture,
 			mapping: {
 				topologyId: FACE_TOPOLOGY_ID,
 				topologyVersion: FACE_TOPOLOGY_VERSION,
 				triangleCount: FACE_TRIANGLE_COUNT,
-				textureSize: 2048,
+				textureSize: FACE_ATLAS_SIZE,
+				headAtlasSize: HEAD_ATLAS_SIZE,
+				headBand: {
+					ringCount: SKULL_RING_COUNT,
+					segmentsPerEdge: SKULL_SEGMENTS_PER_EDGE,
+					atlasWidth: HEAD_ATLAS_WIDTH,
+					atlasHeight: HEAD_ATLAS_HEIGHT
+				},
 				views: detected.map((item) => ({
 					pose: item.pose,
 					landmarks: item.landmarks.map((point) => [point.x, point.y, point.z]),
